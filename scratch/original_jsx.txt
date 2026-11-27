@@ -1,0 +1,97 @@
+return () => {
+      destroyed = true;
+      cancelAnimationFrame(animId);
+      clearTimeout(introTimer);
+      window.removeEventListener("resize", resize);
+      wrap.removeEventListener("wheel", onWheel);
+      wrap.removeEventListener("pointerdown", onPointerDown);
+      wrap.removeEventListener("pointermove", onPointerMove);
+      wrap.removeEventListener("pointerup", onPointerUp);
+      wrap.removeEventListener("pointercancel", onPointerCancel);
+      slider.removeEventListener("pointermove", onContainerPointerMove);
+      slider.removeEventListener("pointerleave", onContainerPointerLeave);
+    };
+  }, []);
+
+  const handleJarClick = (e: React.MouseEvent, slug: string) => {
+    e.preventDefault();
+    setIsFlyingOut(true);
+    setTimeout(() => {
+      router.push(`/dispensa/${slug}`);
+    }, 420);
+  };
+
+  return (
+    <section
+      ref={sliderRef}
+      className={`jar-slider ${isFlyingOut ? "is-flying-out" : ""}`}
+      data-jar-slider
+      data-anim="hero"
+      data-jar-slider-ready={isReady ? "true" : "false"}
+    >
+      <h1 className="visually-hidden">
+        Agrumea Farm: artisanal Sicilian marmalades, sweet spreads, and delicacies
+      </h1>
+
+      {/* Background Organic Shape & Rotating Badge */}
+      <div className="jar-slider__shape-layer" aria-hidden="true">
+        <Image
+          className="jar-slider__shape-image"
+          src="/images/home/back-slider-home.svg"
+          width={1407}
+          height={601}
+          alt=""
+          priority
+        />
+        <div className="jar-slider__badge jar-slider__badge--artwork">
+          <Image
+            className="jar-slider__badge-artwork"
+            src="/images/home/circle-text-en.svg"
+            width={1169}
+            height={1169}
+            alt="Artisanal Sicilian Preserve Seal"
+            priority
+          />
+        </div>
+      </div>
+
+      {/* Overlay Scroll Prompt */}
+      <div className="jar-slider__overlay">
+        <p className={`jar-slider__prompt ${isReady ? "is-ready" : ""}`}>
+          Scroll or drag to discover
+        </p>
+      </div>
+
+      {/* Infinite Organic Draggable Marquee */}
+      <div ref={wrapRef} className="jar-slider__wrapper" data-jar-slider-wrap>
+        <div className="jar-slider__marquee">
+          <div ref={trackRef} className="jar-slider__track" data-jar-slider-track>
+            {PRODUCTS.map((product, index) => (
+              <a
+                key={product.id}
+                ref={(el) => {
+                  itemRefs.current[index] = el;
+                }}
+                href={`/dispensa/${product.slug}`}
+                onClick={(e) => handleJarClick(e, product.slug)}
+                className="jar-slider__item"
+                aria-label={product.title}
+                data-jar-slider-item
+              >
+                <img
+                  className="jar-slider__base"
+                  src={product.image}
+                  alt={product.title}
+                  width={995}
+                  height={1600}
+                  loading="eager"
+                  decoding="async"
+                />
+              </a>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

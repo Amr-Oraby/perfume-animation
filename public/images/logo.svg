@@ -1,0 +1,51 @@
+<svg class="site-logo-full site-header__logo-svg" viewBox="0 0 280 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Atelier Noir Haute Parfumerie">
+  <defs>
+    <linearGradient id="silverGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="50%" stop-color="#e4e4e7"/>
+      <stop offset="100%" stop-color="#a1a1aa"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#dfba73"/>
+      <stop offset="50%" stop-color="#c5a059"/>
+      <stop offset="100%" stop-color="#9a7b38"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Emblem Icon: Luxury Faceted Emerald-Cut Flacon & Monogram Cartouche -->
+  <g class="site-logo-full__icon" transform="translate(4, 0)">
+    <!-- Outer Octagon / Faceted Diamond Cartouche -->
+    <polygon points="28,8 44,14 50,30 44,46 28,52 12,46 6,30 12,14" fill="none" stroke="url(#silverGrad)" stroke-width="1.2" stroke-linejoin="round"/>
+    <!-- Inner Concentric Diamond -->
+    <rect x="16" y="18" width="24" height="24" transform="rotate(45 28 30)" fill="none" stroke="url(#goldGrad)" stroke-width="0.8" stroke-dasharray="1.5 2.5"/>
+    
+    <!-- Facet Refraction Lines -->
+    <line x1="28" y1="8" x2="28" y2="18" stroke="#a1a1aa" stroke-width="0.75" stroke-opacity="0.6"/>
+    <line x1="28" y1="42" x2="28" y2="52" stroke="#a1a1aa" stroke-width="0.75" stroke-opacity="0.6"/>
+    <line x1="6" y1="30" x2="16" y2="30" stroke="#a1a1aa" stroke-width="0.75" stroke-opacity="0.6"/>
+    <line x1="40" y1="30" x2="50" y2="30" stroke="#a1a1aa" stroke-width="0.75" stroke-opacity="0.6"/>
+    
+    <!-- Stylized Monogram N & Diamond Center -->
+    <!-- Stylized Haute Parfumerie Monogram: Sleek geometric N with diamond cross-accent -->
+    <path d="M22 38V22L34 38V22" stroke="#f4f4f5" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Cardinal Diamond Center Accent -->
+    <polygon points="28,27 30,30 28,33 26,30" fill="url(#goldGrad)"/>
+    <!-- Corner Micro-Diamonds -->
+    <circle cx="28" cy="8" r="1.2" fill="#f4f4f5"/>
+    <circle cx="28" cy="52" r="1.2" fill="#f4f4f5"/>
+    <circle cx="6" cy="30" r="1.2" fill="#f4f4f5"/>
+    <circle cx="50" cy="30" r="1.2" fill="#f4f4f5"/>
+  </g>
+
+  <!-- Wordmark: ATELIER NOIR -->
+  <g class="site-logo-full__wordmark">
+    <text x="68" y="32" font-family="'Cinzel', 'Didot', 'Bodoni MT', 'Cormorant Garamond', 'Trajan Pro', serif" font-size="20" font-weight="600" letter-spacing="0.22em" fill="#f4f4f5">ATELIER NOIR</text>
+  </g>
+
+  <!-- Farm/Submark: HAUTE PARFUMERIE • PARIS -->
+  <g class="site-logo-full__farm">
+    <text x="69" y="47" font-family="'Plus Jakarta Sans', 'Avenir Next', 'Helvetica Neue', 'Arial', sans-serif" font-size="7.5" font-weight="500" letter-spacing="0.38em" fill="#a1a1aa">HAUTE PARFUMERIE</text>
+    <circle cx="198" cy="44.5" r="1" fill="#c5a059"/>
+    <text x="204" y="47" font-family="'Plus Jakarta Sans', 'Avenir Next', 'Helvetica Neue', 'Arial', sans-serif" font-size="7.5" font-weight="500" letter-spacing="0.38em" fill="#a1a1aa">PARIS</text>
+  </g>
+</svg>
