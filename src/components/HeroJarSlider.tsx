@@ -7,8 +7,8 @@ import { PRODUCTS } from "@/data/products";
 
 // Exact mathematical constants from Agrumea Farm core physics engine
 const Xt = 1600 / 995; // Flacon bottle aspect ratio (height / width)
-const Bt = [-0.053, 0.043, -0.024, 0.057, -0.048, 0.029, -0.038, 0.053]; // Vertical organic stagger offsets (length 8)
-const WAVE_DEG = 18; // Wave oscillation amplitude (deg)
+const Bt = [-0.053, 0.043, -0.024, 0.057, -0.048, 0.029, -0.038, 0.053]; // Vertical organic stagger offsets
+const WAVE_DEG = 18;
 const SCALE_MIN = 0.55;
 const SCALE_MAX = 1.35;
 const BRIGHTNESS_MIN = 0.7;
@@ -25,15 +25,32 @@ const ROT_FACTOR_MOBILE = -0.028;
 const FISH_EYE_WARP = 0.55;
 const FISH_EYE_CURV = 0.16;
 
+interface JarMotionState {
+  isHovered: boolean;
+  targetRotX: number;
+  targetRotY: number;
+  currentRotX: number;
+  currentRotY: number;
+  targetLift: number;
+  currentLift: number;
+  wasVisible: boolean;
+  lastFilter: string;
+  lastOpacity: string;
+  rect: DOMRect | null;
+  rectTime: number;
+}
+
 export function HeroJarSlider() {
   const router = useRouter();
   const sliderRef = useRef<HTMLElement>(null);
+  const shapeLayerRef = useRef<HTMLDivElement>(null);
+  const badgeRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const prefetchedSlugsRef = useRef<Set<string>>(new Set());
 
-  // 3D gyroscopic tilt and freestanding floating lift per bottle
-  const jarMotions = useRef(
+  const jarMotions = useRef<JarMotionState[]>(
     PRODUCTS.map(() => ({
       isHovered: false,
       targetRotX: 0,
@@ -42,6 +59,11 @@ export function HeroJarSlider() {
       currentRotY: 0,
       targetLift: 0,
       currentLift: 0,
+      wasVisible: true,
+      lastFilter: "",
+      lastOpacity: "",
+      rect: null,
+      rectTime: 0,
     }))
   );
 
@@ -51,6 +73,8 @@ export function HeroJarSlider() {
 
   useEffect(() => {
     const slider = sliderRef.current;
+    const shapeLayer = shapeLayerRef.current;
+    const badge = badgeRef.current;
     const wrap = wrapRef.current;
     const track = trackRef.current;
     if (!slider || !wrap || !track) return;
@@ -58,7 +82,26 @@ export function HeroJarSlider() {
     let destroyed = false;
     let animId = 0;
 
+    // Adaptive GPU budget: disable dynamic per-frame Gaussian blur on mobile/touch, weak devices, or reduced motion
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    const isNarrowViewport = window.innerWidth <= 768;
+    const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 4 : 4;
+    const deviceMemory =
+      typeof navigator !== "undefined"
+        ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+        : undefined;
+    const useDynamicBlur =
+      !prefersReducedMotion &&
+      !isCoarsePointer &&
+      !isNarrowViewport &&
+      cores > 4 &&
+      (typeof deviceMemory !== "number" || deviceMemory > 4);
+
     const D = PRODUCTS.length;
+    let viewportW = window.innerWidth;
+    let viewportH = window.innerHeight;
+    let sliderRect = slider.getBoundingClientRect();
     let u = 0; // bottle width
     let R = 0; // bottle height
     let Z = 0;
@@ -80,24 +123,31 @@ export function HeroJarSlider() {
     let lastX = 0;
     let lastPointerTime = 0;
 
-    // Viewport mouse parallax
+    // Viewport mouse parallax & intro Y settlement
     let targetParallaxX = 0;
     let targetParallaxY = 0;
     let parallaxX = 0;
     let parallaxY = 0;
+    let introShapeY = 24;
+    let introBadgeY = 12;
+    let introStarted = false;
+    let lastShapeTransform = "";
+    let lastBadgeTransform = "";
 
     const resize = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
-      const mobile = w <= 480;
-      const tablet = !mobile && w <= 1024;
+      viewportW = window.innerWidth;
+      viewportH = window.innerHeight;
+      sliderRect = slider.getBoundingClientRect();
 
-      Z = w / (mobile || tablet ? 3 : 4);
+      const mobile = viewportW <= 480;
+      const tablet = !mobile && viewportW <= 1024;
+
+      Z = viewportW / (mobile || tablet ? 3 : 4);
       N = Z * (mobile ? 1.15 : tablet ? 1.265 : 0.92);
       u = Z * (mobile ? 0.73 : tablet ? 0.7875 : 0.5358) * Lr;
       R = u * Xt;
 
-      const maxH = h * 0.72;
+      const maxH = viewportH * 0.72;
       if (R > maxH) {
         R = maxH;
         u = R / Xt;
@@ -106,7 +156,7 @@ export function HeroJarSlider() {
       F = D * N;
       Y = 3 * N;
       j = u * 2;
-      ee = Math.min(R * 1.35, h * 0.95);
+      ee = Math.min(R * 1.35, viewportH * 0.95);
 
       slider.style.setProperty("--jar-item-w", `${u.toFixed(1)}px`);
       slider.style.setProperty("--jar-item-h", `${R.toFixed(1)}px`);
@@ -114,27 +164,21 @@ export function HeroJarSlider() {
     };
 
     resize();
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", resize, { passive: true });
 
-    // Initial reveal
     const introTimer = setTimeout(() => {
       if (!destroyed) {
+        introStarted = true;
         setIsReady(true);
-        slider.style.setProperty("--jar-shape-intro-opacity", "1");
-        slider.style.setProperty("--jar-shape-intro-y", "0px");
-        slider.style.setProperty("--jar-badge-intro-opacity", "1");
-        slider.style.setProperty("--jar-badge-intro-y", "0px");
       }
     }, 150);
 
-    // Wheel Interaction
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       targetPos -= delta * WHEEL_SENSITIVITY;
     };
 
-    // Pointer Drag & Momentum Fling Interaction
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       isDown = true;
@@ -193,14 +237,15 @@ export function HeroJarSlider() {
     wrap.addEventListener("pointerup", onPointerUp);
     wrap.addEventListener("pointercancel", onPointerCancel);
 
-    // Viewport mouse parallax
+    // Viewport mouse parallax using cached sliderRect (zero per-move layout reads)
     const onContainerPointerMove = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
-      const rect = slider.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-      targetParallaxX = Math.max(-1, Math.min(1, (mouseX / rect.width) * 2 - 1));
-      targetParallaxY = Math.max(-1, Math.min(1, (mouseY / rect.height) * 2 - 1));
+      const rw = sliderRect.width || viewportW;
+      const rh = sliderRect.height || viewportH;
+      const mouseX = e.clientX - sliderRect.left;
+      const mouseY = e.clientY - sliderRect.top;
+      targetParallaxX = Math.max(-1, Math.min(1, (mouseX / rw) * 2 - 1));
+      targetParallaxY = Math.max(-1, Math.min(1, (mouseY / rh) * 2 - 1));
     };
 
     const onContainerPointerLeave = () => {
@@ -211,54 +256,98 @@ export function HeroJarSlider() {
     slider.addEventListener("pointermove", onContainerPointerMove, { passive: true });
     slider.addEventListener("pointerleave", onContainerPointerLeave);
 
-    // 60FPS High-Precision Animation Loop
     const loop = (now: number) => {
       if (destroyed) return;
 
       const dt = Math.min(1 / 30, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
-      const w = window.innerWidth;
+      const w = viewportW;
 
-      // Parallax damping
-      parallaxX += (targetParallaxX - parallaxX) * (1 - Math.exp(-4 * dt));
-      parallaxY += (targetParallaxY - parallaxY) * (1 - Math.exp(-4 * dt));
-      slider.style.setProperty("--jar-parallax-x", parallaxX.toFixed(4));
-      slider.style.setProperty("--jar-parallax-y", parallaxY.toFixed(4));
+      // Smooth intro lift settlement + parallax damping (direct element transforms, zero root CSS var churn)
+      const parallaxLerp = 1 - Math.exp(-4 * dt);
+      parallaxX += (targetParallaxX - parallaxX) * parallaxLerp;
+      parallaxY += (targetParallaxY - parallaxY) * parallaxLerp;
 
-      // Continuous subtle idle drift when not dragging
-      if (!isDown) {
+      if (introStarted) {
+        const introLerp = 1 - Math.exp(-3.2 * dt);
+        if (introShapeY > 0.05) {
+          introShapeY += (0 - introShapeY) * introLerp;
+        } else {
+          introShapeY = 0;
+        }
+        if (introBadgeY > 0.05) {
+          introBadgeY += (0 - introBadgeY) * introLerp;
+        } else {
+          introBadgeY = 0;
+        }
+      }
+
+      if (!isDown && !prefersReducedMotion) {
         targetPos -= 10 * dt;
       }
 
-      // Spring lerp to target position
       const springRate = isDragging ? SPRING_DRAG : SPRING_IDLE;
       currentPos += (targetPos - currentPos) * (1 - Math.exp(-springRate * dt));
 
-      // Synchronized mechanical rotation of Haute Horlogerie clock dial
       const rotFactor = w <= 768 ? ROT_FACTOR_MOBILE : ROT_FACTOR_DESKTOP;
-      slider.style.setProperty("--jar-circle-rotation", `${(currentPos * rotFactor).toFixed(2)}deg`);
 
-      // Position each pure freestanding black perfume bottle along the organic wave marquee
-      PRODUCTS.forEach((_, index) => {
+      if (shapeLayer) {
+        const sx = (parallaxX * -14).toFixed(2);
+        const sy = (introShapeY + Math.max(0, parallaxY * -10)).toFixed(2);
+        const nextShape = `translate3d(calc(-50% + ${sx}px), ${sy}px, 0)`;
+        if (nextShape !== lastShapeTransform) {
+          shapeLayer.style.transform = nextShape;
+          lastShapeTransform = nextShape;
+        }
+      }
+
+      if (badge) {
+        const bx = (parallaxX * -10).toFixed(2);
+        const by = (introBadgeY + parallaxY * -8).toFixed(2);
+        const rot = (currentPos * rotFactor - 18).toFixed(2);
+        const nextBadge = `translate3d(calc(-52% + ${bx}px), ${by}px, 0) rotate(${rot}deg)`;
+        if (nextBadge !== lastBadgeTransform) {
+          badge.style.transform = nextBadge;
+          lastBadgeTransform = nextBadge;
+        }
+      }
+
+      const tiltLerp = 1 - Math.exp(-8 * dt);
+      const vt = w > 0 ? N / w : 0;
+
+      for (let index = 0; index < D; index++) {
         const el = itemRefs.current[index];
         const motion = jarMotions.current[index];
-        if (!el || !motion) return;
+        if (!el || !motion) continue;
 
         let fe = (index * N + u / 2 + currentPos + j) % F;
         if (fe < 0) fe += F;
         fe -= j;
 
-        const q = fe / w; // Normalized position (0 = left, 1 = right)
+        const q = fe / w;
+        const isVisible = q >= -0.25 && q <= 1.25;
+
+        if (!isVisible) {
+          if (motion.wasVisible) {
+            el.style.visibility = "hidden";
+            motion.wasVisible = false;
+          }
+          continue;
+        }
+
+        if (!motion.wasVisible) {
+          el.style.visibility = "visible";
+          motion.wasVisible = true;
+        }
+
         // Non-linear fish-eye projection
         const ft = (q + FISH_EYE_WARP * FISH_EYE_CURV * Math.tanh((q - 0.5) / FISH_EYE_CURV)) * w;
 
         // Height & scale peak in center
         const gt = q >= 0 && q <= 1 ? Math.sin(q * Math.PI) : 0;
-        const vt = N / w;
         const distFromCenter = vt > 0 ? Math.abs(q - 0.5) / vt : 0;
         const taper = 1 - 0.1 * Math.min(1, distFromCenter);
         const scale = (SCALE_MIN + gt * (SCALE_MAX - SCALE_MIN)) * taper;
-        const brightness = BRIGHTNESS_MIN + Math.pow(gt, 1) * (BRIGHTNESS_MAX - BRIGHTNESS_MIN);
 
         // Wave oscillation and organic stagger
         const ma = index * N + currentPos;
@@ -268,35 +357,66 @@ export function HeroJarSlider() {
         const posX = ft - u / 2;
         const posY = stagger;
 
-        // Depth of field blur
-        const blur = Math.max(0, (1 - gt) * 3.5);
+        // Spring lerp for 3D hover tilt & lift
+        if (
+          motion.isHovered ||
+          Math.abs(motion.currentRotX) > 0.01 ||
+          Math.abs(motion.currentRotY) > 0.01 ||
+          Math.abs(motion.currentLift) > 0.05
+        ) {
+          motion.currentRotX += (motion.targetRotX - motion.currentRotX) * tiltLerp;
+          motion.currentRotY += (motion.targetRotY - motion.currentRotY) * tiltLerp;
+          motion.currentLift += (motion.targetLift - motion.currentLift) * tiltLerp;
+        } else {
+          motion.currentRotX = 0;
+          motion.currentRotY = 0;
+          motion.currentLift = 0;
+        }
 
-        // Spring lerp for tilt & lift
-        const lerpFactor = 1 - Math.exp(-8 * dt);
-        motion.currentRotX += (motion.targetRotX - motion.currentRotX) * lerpFactor;
-        motion.currentRotY += (motion.targetRotY - motion.currentRotY) * lerpFactor;
-        motion.currentLift += (motion.targetLift - motion.currentLift) * lerpFactor;
+        el.style.transform = `translate3d(${posX.toFixed(2)}px, ${posY.toFixed(2)}px, 0) rotate(${waveAngle.toFixed(2)}deg) translate3d(0, ${motion.currentLift.toFixed(2)}px, 0) rotateY(${motion.currentRotY.toFixed(2)}deg) rotateX(${motion.currentRotX.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
 
-        // 3D gyroscopic mouse tilt (subtle yaw & pitch towards cursor, max ±14°)
-        const totalRotY = motion.currentRotY;
-        const totalRotX = motion.currentRotX;
-        const lift = motion.currentLift;
-
-        // Apply pure 3D freestanding bottle transformation (NO CARDS, NO BORDERS, NO CARDBOARD FLIP)
-        el.style.transform = `translate(${posX.toFixed(2)}px, ${posY.toFixed(2)}px) rotate(${waveAngle.toFixed(2)}deg) translateY(${lift.toFixed(2)}px) rotateY(${totalRotY.toFixed(2)}deg) rotateX(${totalRotX.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
-        el.style.filter = `brightness(${brightness.toFixed(2)}) blur(${blur.toFixed(1)}px)`;
-        el.style.opacity = "1";
-      });
+        if (useDynamicBlur) {
+          const brightQ = Math.round((BRIGHTNESS_MIN + gt * (BRIGHTNESS_MAX - BRIGHTNESS_MIN)) * 50) / 50;
+          const blurQ = Math.round(Math.max(0, (1 - gt) * 3.5) * 2) / 2;
+          const nextFilter =
+            blurQ > 0 ? `brightness(${brightQ}) blur(${blurQ}px)` : `brightness(${brightQ})`;
+          if (nextFilter !== motion.lastFilter) {
+            el.style.filter = nextFilter;
+            motion.lastFilter = nextFilter;
+          }
+        } else {
+          // Pure compositor-only depth cue on low-capability devices (zero per-frame blur rasterization)
+          const opacityQ = (Math.round((0.68 + gt * 0.32) * 50) / 50).toFixed(2);
+          if (introStarted && opacityQ !== motion.lastOpacity) {
+            el.style.opacity = opacityQ;
+            motion.lastOpacity = opacityQ;
+          }
+        }
+      }
 
       animId = requestAnimationFrame(loop);
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId) {
+          cancelAnimationFrame(animId);
+          animId = 0;
+        }
+      } else if (!destroyed && !animId) {
+        lastTime = performance.now();
+        animId = requestAnimationFrame(loop);
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
     animId = requestAnimationFrame(loop);
 
     return () => {
       destroyed = true;
-      cancelAnimationFrame(animId);
+      if (animId) cancelAnimationFrame(animId);
       clearTimeout(introTimer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("resize", resize);
       wrap.removeEventListener("wheel", onWheel);
       wrap.removeEventListener("pointerdown", onPointerDown);
@@ -308,12 +428,22 @@ export function HeroJarSlider() {
     };
   }, []);
 
-  const handleJarPointerEnter = (index: number, e: React.PointerEvent) => {
+  const prefetchProduct = (slug: string) => {
+    if (prefetchedSlugsRef.current.has(slug)) return;
+    prefetchedSlugsRef.current.add(slug);
+    router.prefetch(`/dispensa/${slug}`);
+  };
+
+  const handleJarPointerEnter = (index: number, slug: string, e: React.PointerEvent) => {
+    prefetchProduct(slug);
     if (e.pointerType === "touch") return;
     const motion = jarMotions.current[index];
-    if (!motion) return;
+    const el = itemRefs.current[index];
+    if (!motion || !el) return;
     motion.isHovered = true;
-    motion.targetLift = -22; // Freestanding 3D float lift
+    motion.targetLift = -22;
+    motion.rect = el.getBoundingClientRect();
+    motion.rectTime = performance.now();
     updateJarTilt(index, e);
   };
 
@@ -326,7 +456,13 @@ export function HeroJarSlider() {
     const el = itemRefs.current[index];
     const motion = jarMotions.current[index];
     if (!el || !motion) return;
-    const rect = el.getBoundingClientRect();
+    const now = performance.now();
+    if (!motion.rect || now - motion.rectTime > 120) {
+      motion.rect = el.getBoundingClientRect();
+      motion.rectTime = now;
+    }
+    const rect = motion.rect;
+    if (!rect.width || !rect.height) return;
     const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
     const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
     motion.targetRotY = nx * 14;
@@ -340,11 +476,13 @@ export function HeroJarSlider() {
     motion.targetRotX = 0;
     motion.targetRotY = 0;
     motion.targetLift = 0;
+    motion.rect = null;
   };
 
   const handleJarClick = (e: React.MouseEvent, slug: string) => {
     e.preventDefault();
     if (hasDraggedRef.current) return;
+    prefetchProduct(slug);
     setIsFlyingOut(true);
     setTimeout(() => {
       router.push(`/dispensa/${slug}`);
@@ -364,7 +502,7 @@ export function HeroJarSlider() {
       </h1>
 
       {/* Background Architectural Arch & Haute Horlogerie Luxury Clock Dial */}
-      <div className="jar-slider__shape-layer" aria-hidden="true">
+      <div ref={shapeLayerRef} className="jar-slider__shape-layer" aria-hidden="true">
         <Image
           className="jar-slider__shape-image"
           src="/images/home/back-slider-home.svg"
@@ -373,7 +511,7 @@ export function HeroJarSlider() {
           alt=""
           priority
         />
-        <div className="jar-slider__badge jar-slider__badge--artwork">
+        <div ref={badgeRef} className="jar-slider__badge jar-slider__badge--artwork">
           <Image
             className="jar-slider__badge-artwork"
             src="/images/home/circle-text-en.svg"
@@ -404,22 +542,27 @@ export function HeroJarSlider() {
                 }}
                 href={`/dispensa/${product.slug}`}
                 onClick={(e) => handleJarClick(e, product.slug)}
-                onPointerEnter={(e) => handleJarPointerEnter(index, e)}
+                onPointerDown={() => prefetchProduct(product.slug)}
+                onPointerEnter={(e) => handleJarPointerEnter(index, product.slug, e)}
                 onPointerMove={(e) => handleJarPointerMove(index, e)}
                 onPointerLeave={() => handleJarPointerLeave(index)}
                 className="jar-slider__item"
                 aria-label={product.title}
                 data-jar-slider-item
               >
-                {/* 100% Freestanding Black Perfume Flacon (ZERO CARDS, ZERO COVERS) */}
-                <img
+                <Image
                   className="jar-slider__base"
                   src={product.jarImage}
                   alt={product.title}
                   width={995}
                   height={1600}
-                  loading="eager"
+                  sizes="(max-width: 480px) 34vw, (max-width: 1024px) 28vw, 18vw"
+                  quality={85}
+                  priority={index < 3}
+                  fetchPriority={index < 3 ? "high" : "auto"}
+                  loading={index < 3 ? undefined : "eager"}
                   decoding="async"
+                  draggable={false}
                 />
               </a>
             ))}

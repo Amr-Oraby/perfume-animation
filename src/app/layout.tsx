@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { SiteShell } from "@/components/SiteShell";
+import { TypekitLoader } from "@/components/TypekitLoader";
 
 export const metadata: Metadata = {
   title: "ATELIER NOIR | Haute Parfumerie & Extraits de Parfum",
@@ -27,15 +28,19 @@ export default function RootLayout({
     <html lang="en">
       <head>
         <link rel="preconnect" href="https://use.typekit.net" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="https://use.typekit.net/yey3ruw.css" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://p.typekit.net" crossOrigin="anonymous" />
         <link
-          href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
-          rel="stylesheet"
+          rel="preload"
+          as="style"
+          href="https://use.typekit.net/yey3ruw.css"
+          crossOrigin="anonymous"
         />
+        <noscript>
+          <link rel="stylesheet" href="https://use.typekit.net/yey3ruw.css" />
+        </noscript>
       </head>
       <body className="antialiased">
+        <TypekitLoader />
         <SiteShell>{children}</SiteShell>
       </body>
     </html>

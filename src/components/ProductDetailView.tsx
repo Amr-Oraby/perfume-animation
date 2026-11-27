@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { ProductDetail } from "@/data/products";
 import { PhotoSlider } from "./PhotoSlider";
 
@@ -10,7 +11,7 @@ interface ProductDetailViewProps {
   allProducts: ProductDetail[];
 }
 
-export function ProductDetailView({ product, allProducts }: ProductDetailViewProps) {
+export function ProductDetailView({ product }: ProductDetailViewProps) {
   const rootRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
@@ -19,20 +20,32 @@ export function ProductDetailView({ product, allProducts }: ProductDetailViewPro
   const tiltRef = useRef<HTMLDivElement>(null);
 
   const [isBottleHovered, setIsBottleHovered] = useState(false);
-  const mouseTiltRef = useRef({
+
+  const runtimeRef = useRef({
     targetRotX: 0,
     targetRotY: 0,
     currentRotX: 0,
     currentRotY: 0,
+    tiltRafId: 0,
+    lastTiltTime: 0,
+    tiltEnabled: true,
+    isHeroInView: true,
+    stageRect: null as DOMRect | null,
+    maxScroll: 400,
+    lastProgress: -1,
+    scrollRafId: 0,
   });
 
-  // Exact Nuxt layout calculation for title fall and meta shift
-  const updateLayout = () => {
+  // Exact layout calculation for title fall and meta shift
+  const updateLayout = useCallback(() => {
     const stage = stageRef.current;
     const title = titleRef.current;
     const meta = metaRef.current;
     const jar = jarRef.current;
     if (!stage || !title || !meta || !jar) return;
+
+    runtimeRef.current.stageRect = stage.getBoundingClientRect();
+    runtimeRef.current.maxScroll = Math.max(1, window.innerHeight * 0.4);
 
     meta.style.top = "";
     stage.style.removeProperty("--ph-title-rest-y");
@@ -82,72 +95,165 @@ export function ProductDetailView({ product, allProducts }: ProductDetailViewPro
     stage.style.setProperty("--ph-title-fall", `${H - G}px`);
     const metaShift = H + s / 2 + 60 - meta.offsetTop;
     stage.style.setProperty("--ph-meta-shift", `${metaShift}px`);
-  };
+  }, []);
 
-  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === "touch") return;
-    const stage = stageRef.current;
-    if (!stage) return;
-    const rect = stage.getBoundingClientRect();
-    const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
-    const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
-    const tilt = mouseTiltRef.current;
-    tilt.targetRotY = nx * 18; // 3D yaw towards cursor
-    tilt.targetRotX = -ny * 12; // 3D pitch towards cursor
-  };
+  const stopTiltLoop = useCallback(() => {
+    const rt = runtimeRef.current;
+    if (rt.tiltRafId) {
+      cancelAnimationFrame(rt.tiltRafId);
+      rt.tiltRafId = 0;
+    }
+  }, []);
 
-  const handleStagePointerLeave = () => {
-    const tilt = mouseTiltRef.current;
-    tilt.targetRotX = 0;
-    tilt.targetRotY = 0;
-  };
+  // Demand-driven 60FPS gyroscopic tilt loop: sleeps automatically when settled or off-screen
+  const startTiltLoop = useCallback(() => {
+    const rt = runtimeRef.current;
+    if (!rt.tiltEnabled || !rt.isHeroInView || rt.tiltRafId) return;
 
-  useEffect(() => {
-    updateLayout();
+    rt.lastTiltTime = performance.now();
 
-    const handleScroll = () => {
-      const stage = stageRef.current;
-      if (!stage) return;
-      const scrollY = window.scrollY;
-      const maxScroll = window.innerHeight * 0.4; // Exact Nuxt end threshold: +=innerHeight * 0.4
-      const progress = Math.max(0, Math.min(1, scrollY / maxScroll));
-      stage.style.setProperty("--ph", progress.toFixed(4));
-    };
+    const step = (now: number) => {
+      rt.tiltRafId = 0;
+      if (!rt.tiltEnabled || !rt.isHeroInView) return;
 
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    window.addEventListener("resize", updateLayout, { passive: true });
-    handleScroll();
+      const dt = Math.min(1 / 30, Math.max(0, (now - rt.lastTiltTime) / 1000));
+      rt.lastTiltTime = now;
 
-    // Smooth 60FPS gyroscopic tilt loop
-    let animId = 0;
-    let lastTime = performance.now();
-    const tiltLoop = (now: number) => {
-      const dt = Math.min(1 / 30, Math.max(0, (now - lastTime) / 1000));
-      lastTime = now;
-      const tilt = mouseTiltRef.current;
       const lerp = 1 - Math.exp(-8 * dt);
-      tilt.currentRotX += (tilt.targetRotX - tilt.currentRotX) * lerp;
-      tilt.currentRotY += (tilt.targetRotY - tilt.currentRotY) * lerp;
+      rt.currentRotX += (rt.targetRotX - rt.currentRotX) * lerp;
+      rt.currentRotY += (rt.targetRotY - rt.currentRotY) * lerp;
+
+      const settled =
+        Math.abs(rt.targetRotX - rt.currentRotX) < 0.02 &&
+        Math.abs(rt.targetRotY - rt.currentRotY) < 0.02;
+
+      if (settled) {
+        rt.currentRotX = rt.targetRotX;
+        rt.currentRotY = rt.targetRotY;
+      }
 
       const tiltEl = tiltRef.current;
       if (tiltEl) {
-        tiltEl.style.transform = `rotateX(${tilt.currentRotX.toFixed(2)}deg) rotateY(${tilt.currentRotY.toFixed(2)}deg)`;
+        if (rt.currentRotX === 0 && rt.currentRotY === 0) {
+          tiltEl.style.transform = "";
+        } else {
+          tiltEl.style.transform = `rotateX(${rt.currentRotX.toFixed(2)}deg) rotateY(${rt.currentRotY.toFixed(2)}deg)`;
+        }
       }
 
-      animId = requestAnimationFrame(tiltLoop);
+      if (!settled) {
+        rt.tiltRafId = requestAnimationFrame(step);
+      }
     };
-    animId = requestAnimationFrame(tiltLoop);
 
-    // Trigger updateLayout when images load or fonts settle
-    const timer = setTimeout(updateLayout, 100);
+    rt.tiltRafId = requestAnimationFrame(step);
+  }, []);
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rt = runtimeRef.current;
+    if (e.pointerType === "touch" || !rt.tiltEnabled || !rt.isHeroInView) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const rect = rt.stageRect || stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height) * 2 - 1));
+    rt.targetRotY = nx * 18;
+    rt.targetRotX = -ny * 12;
+    startTiltLoop();
+  };
+
+  const handleStagePointerLeave = () => {
+    const rt = runtimeRef.current;
+    rt.targetRotX = 0;
+    rt.targetRotY = 0;
+    if (Math.abs(rt.currentRotX) > 0.01 || Math.abs(rt.currentRotY) > 0.01) {
+      startTiltLoop();
+    }
+  };
+
+  useEffect(() => {
+    let destroyed = false;
+    const rt = runtimeRef.current;
+
+    const isCoarse = window.matchMedia("(pointer: coarse)").matches;
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    rt.tiltEnabled = !isCoarse && !prefersReducedMotion;
+    rt.lastProgress = -1;
+
+    updateLayout();
+
+    const syncScroll = () => {
+      rt.scrollRafId = 0;
+      const stage = stageRef.current;
+      if (!stage) return;
+      const raw = Math.max(0, Math.min(1, window.scrollY / rt.maxScroll));
+      const progress = Math.round(raw * 10000) / 10000;
+      if (progress !== rt.lastProgress) {
+        rt.lastProgress = progress;
+        stage.style.setProperty("--ph", progress.toFixed(4));
+      }
+    };
+
+    const handleScroll = () => {
+      if (!rt.scrollRafId) {
+        rt.scrollRafId = requestAnimationFrame(syncScroll);
+      }
+    };
+
+    const handleResize = () => {
+      updateLayout();
+      syncScroll();
+    };
+
+    // Pause tilt loop immediately when hero scrolls out of viewport
+    let io: IntersectionObserver | null = null;
+    if (rootRef.current && typeof IntersectionObserver !== "undefined") {
+      io = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          rt.isHeroInView = Boolean(entry?.isIntersecting);
+          if (!rt.isHeroInView) {
+            stopTiltLoop();
+          } else if (stageRef.current) {
+            rt.stageRect = stageRef.current.getBoundingClientRect();
+          }
+        },
+        { threshold: 0 }
+      );
+      io.observe(rootRef.current);
+    }
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    window.addEventListener("resize", handleResize, { passive: true });
+    syncScroll();
+
+    // Re-measure layout once non-blocking Typekit fonts finish loading
+    const timer = setTimeout(() => {
+      if (!destroyed) updateLayout();
+    }, 100);
+
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      document.fonts.ready.then(() => {
+        if (!destroyed) updateLayout();
+      });
+    }
 
     return () => {
+      destroyed = true;
       clearTimeout(timer);
-      cancelAnimationFrame(animId);
+      stopTiltLoop();
+      if (rt.scrollRafId) {
+        cancelAnimationFrame(rt.scrollRafId);
+        rt.scrollRafId = 0;
+      }
+      io?.disconnect();
       window.removeEventListener("scroll", handleScroll);
-      window.removeEventListener("resize", updateLayout);
+      window.removeEventListener("resize", handleResize);
     };
-  }, [product.slug]);
+  }, [product.slug, updateLayout, stopTiltLoop]);
 
   return (
     <div className="product-detail">
@@ -176,7 +282,9 @@ export function ProductDetailView({ product, allProducts }: ProductDetailViewPro
                 {product.categoryName}
               </Link>
               <p className="product-hero__meta-item product-hero__meta-item--right">
-                Haute Parfumerie<br />Paris – Grasse
+                Haute Parfumerie
+                <br />
+                Paris – Grasse
               </p>
             </div>
           </div>
@@ -188,15 +296,18 @@ export function ProductDetailView({ product, allProducts }: ProductDetailViewPro
                 onPointerEnter={() => setIsBottleHovered(true)}
                 onPointerLeave={() => setIsBottleHovered(false)}
               >
-                <img
+                <Image
                   className="product-hero__jar-base"
                   src={product.jarImage}
                   alt={product.title}
                   width={995}
                   height={1600}
-                  loading="eager"
+                  sizes="(max-width: 1024px) 280px, 26vw"
+                  quality={85}
+                  priority
                   fetchPriority="high"
                   decoding="async"
+                  draggable={false}
                   onLoad={updateLayout}
                 />
               </div>

@@ -1,0 +1,26 @@
+# Tasks
+
+## 1. Asset, Font, and CSS Delivery Optimization
+
+- [x] 1.1 Configure Next.js/Vercel image optimization in `next.config.ts` (remove `images.unoptimized: true`, enable `formats: ["image/avif", "image/webp"]`, `deviceSizes`, `imageSizes`, `minimumCacheTTL: 31536000`, `compress: true`, `poweredByHeader: false`) and verify `npm run build` succeeds with Next Image optimization enabled.
+- [x] 1.2 Remove unused Google Fonts (`Cormorant Garamond` / `Plus Jakarta Sans`) requests from `src/app/layout.tsx`, add `preconnect` for `use.typekit.net` and `p.typekit.net`, and load `https://use.typekit.net/yey3ruw.css` non-render-blocking with a `<noscript>` fallback; verify built HTML for `/` contains zero `fonts.googleapis.com` links and loads Typekit without blocking initial render.
+- [x] 1.3 Prune dead legacy Agrumea CSS rules and the duplicate `.jar-slider` block from `src/app/globals.css` while preserving all active selectors and design tokens for `/` and `/dispensa/[slug]`; verify `src/app/globals.css` drops from ~92 KB to under 20 KB and `npm run build` compiles CSS cleanly.
+- [x] 1.4 Audit and remove unused `three` and `@types/three` dependencies from `package.json` (and remove or isolate unreferenced `src/lib/three-jar-engine.ts` / `src/components/ProductSlider.tsx` if unused by any route or test) and verify `npm run build` and `tests/products.test.ts` pass with zero errors.
+
+## 2. Hero Carousel GPU & Rendering Optimization
+
+- [x] 2.1 Refactor `src/components/HeroJarSlider.tsx` to update `.jar-slider__shape-layer` and `.jar-slider__badge` directly via refs instead of mutating root CSS custom properties per frame, cache viewport dimensions and slider rect on resize, and switch bottle transforms to GPU-composited `translate3d(...)`; verify zero root CSS-var writes occur inside `loop()`.
+- [x] 2.2 Eliminate nested per-frame CSS filters in `src/components/HeroJarSlider.tsx` and `src/app/globals.css`: replace continuous `.jar-slider__base` `drop-shadow(...)` with a lightweight composited grounding shadow/hover halo, narrow `will-change` to `transform`, skip DOM filter/tilt writes for off-screen bottles, quantize `blur()` updates to 0.5px increments, and disable dynamic `blur()` on low-capability devices (`hardwareConcurrency <= 4` or `prefers-reduced-motion: reduce`); verify desktop depth-of-field and hover lift remain visually identical while weak-device mode performs zero per-frame blur filter writes.
+- [x] 2.3 Add `visibilitychange` pause/resume (with `lastTime` reset) to `HeroJarSlider`'s `rAF` loop, migrate hero bottle `<img>` tags to responsive `next/image` `<Image>` with accurate `sizes` and selective `priority` for initially visible center bottles, and prefetch `/dispensa/<slug>` on hover/pointerdown; verify `/` HTML still contains `Atelier Noir`, `circle-text-en.svg`, and `back-slider-home.svg` and resumes smoothly after tab hide/show.
+
+## 3. Smooth Scroll, Product Hero, Header, and Photo Gallery Motion
+
+- [x] 3.1 Refactor `src/components/SiteShell.tsx` to run `Lenis` only when `pathname !== "/"`, disable `Lenis` on coarse-pointer touch devices and `prefers-reduced-motion: reduce`, store and cancel `rafId` on cleanup, and pause `rAF` when `document.hidden`; verify zero `Lenis` `rAF` loops run on `/` or persist after unmount.
+- [x] 3.2 Refactor `src/components/ProductDetailView.tsx` to convert `tiltLoop` into a demand-driven `rAF` loop that sleeps when settled, off-screen (`IntersectionObserver`), or on touch devices, cache `stageRect` and `maxScroll` on resize, coalesce and dirty-check `--ph` scroll updates so zero style writes fire past 40vh, trigger `updateLayout()` on `document.fonts.ready`, and migrate the hero bottle `<img>` to priority responsive `next/image` `<Image>`; verify hero scroll progress and desktop 3D bottle tilt behave identically while idle CPU usage drops to zero.
+- [x] 3.3 Refactor `src/components/SiteHeader.tsx` to replace layout-animating `transition-all` padding changes with compositor-only transitions (`transform`, `opacity`, `background-color`, `border-color`) and reduce backdrop-blur compositing cost on scroll while keeping the obsidian glass appearance; verify scrolling past `40px` triggers no layout shift or header padding reflow.
+- [x] 3.4 Refactor `src/components/PhotoSlider.tsx` to store `isDragging` in `stateRef.current` so `tick`/`measure`/`useEffect` never recreate `ResizeObserver` or cancel `rAF` on drag start/end, remove redundant per-image `onLoad={measure}`, skip off-screen parallax math, and migrate gallery slides to lazy-loaded responsive `next/image` `<Image>` with accurate `sizes`; verify smooth horizontal drag/fling momentum, inner parallax, and ArrowLeft/ArrowRight navigation.
+
+## 4. End-to-End Integration & Performance Verification
+
+- [x] 4.1 Run full production build (`npm run build`) and automated Vitest suites (`npm test`) and verify 100% pass rate across `tests/products.test.ts` and `tests/e2e.test.ts` with zero build warnings or route regressions.
+- [x] 4.2 Run Lighthouse and throttled DevTools frame-timing verification (4x CPU throttle) against the production server (`npm run start`) on `/` and `/dispensa/ombre-leather` (desktop and mobile) to confirm target Performance scores, near-zero CLS, responsive AVIF/WebP delivery, and smooth 60fps scroll/drag parity with the original design.
